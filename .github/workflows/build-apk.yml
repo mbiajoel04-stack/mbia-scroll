@@ -1,0 +1,45 @@
+name: Compiler APK natif
+on:
+  push:
+    paths:
+      - '*.zip'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Décompresser le zip du projet
+        run: |
+          set -e
+          ZIP=$(git diff-tree --root --no-commit-id --name-only -r HEAD | grep -i '\.zip$' | head -n 1 || true)
+          if [ -z "$ZIP" ]; then ZIP=$(ls *.zip | head -n 1); fi
+          rm -rf projet && mkdir projet
+          unzip -q -o "$ZIP" -d projet
+          SETTINGS=$(find projet -maxdepth 3 \( -name settings.gradle.kts -o -name settings.gradle \) | head -n 1)
+          if [ -z "$SETTINGS" ]; then echo "settings.gradle introuvable"; exit 1; fi
+          echo "PROJ_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compiler l'APK
+        working-directory: ${{ env.PROJ_DIR }}
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MBIA-Scroll-APK
+          path: ${{ env.PROJ_DIR }}/app/build/outputs/apk/debug/*.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: MBIA Scroll APK ${{ github.run_number }}
+          files: ${{ env.PROJ_DIR }}/app/build/outputs/apk/debug/app-debug.apk
